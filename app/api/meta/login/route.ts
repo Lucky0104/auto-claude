@@ -11,21 +11,33 @@ export const runtime = "nodejs";
  */
 export function GET(request: NextRequest) {
   void request;
-  const state = randomUUID();
-  const sig = createHmac("sha256", env().META_APP_SECRET)
-    .update(state)
-    .digest("hex");
+  try {
+    console.log("[meta/login] starting");
+    const state = randomUUID();
 
-  const redirectUri = `${appUrl()}/api/meta/callback`;
-  const response = NextResponse.redirect(oauthDialogUrl(redirectUri, state));
+    console.log("[meta/login] calling env()");
+    const e = env();
+    console.log("[meta/login] env() ok");
 
-  response.cookies.set("meta_oauth_state", `${state}.${sig}`, {
-    httpOnly: true,
-    secure: true,
-    sameSite: "lax",
-    maxAge: 600,
-    path: "/api/meta",
-  });
+    const sig = createHmac("sha256", e.META_APP_SECRET).update(state).digest("hex");
+    const redirectUri = `${appUrl()}/api/meta/callback`;
 
-  return response;
+    console.log("[meta/login] redirectUri:", redirectUri);
+    const oauthUrl = oauthDialogUrl(redirectUri, state);
+    console.log("[meta/login] oauthUrl ok, redirecting");
+
+    const response = NextResponse.redirect(oauthUrl);
+    response.cookies.set("meta_oauth_state", `${state}.${sig}`, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      maxAge: 600,
+      path: "/api/meta",
+    });
+    return response;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error("[meta/login] ERROR:", msg);
+    return NextResponse.json({ error: "login_init_failed", detail: msg }, { status: 500 });
+  }
 }
