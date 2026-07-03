@@ -46,9 +46,18 @@ export function env(): Env {
   return cached;
 }
 
-/** Best-effort public app URL that also works on Vercel previews. */
+/**
+ * Best-effort public app URL that also works on Vercel previews.
+ * Any trailing slash is stripped so callers can safely do
+ * `${appUrl()}/path` without producing a `//path` double slash — a
+ * malformed OAuth redirect_uri that Facebook rejects.
+ */
 export function appUrl(): string {
-  if (process.env.NEXT_PUBLIC_APP_URL) return process.env.NEXT_PUBLIC_APP_URL;
-  if (process.env.VERCEL_URL) return `https://${process.env.VERCEL_URL}`;
-  return "http://localhost:3000";
+  let raw = "http://localhost:3000";
+  if (process.env.NEXT_PUBLIC_APP_URL) {
+    raw = process.env.NEXT_PUBLIC_APP_URL;
+  } else if (process.env.VERCEL_URL) {
+    raw = `https://${process.env.VERCEL_URL}`;
+  }
+  return raw.replace(/\/+$/, "");
 }
