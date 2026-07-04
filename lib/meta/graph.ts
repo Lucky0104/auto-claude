@@ -118,13 +118,16 @@ export async function graphFetch<T = Record<string, unknown>>(
 // ---------------------------------------------------------------------------
 
 // Permissions for the classic Facebook Login flow (used when META_CONFIG_ID is
-// unset). business_management is intentionally omitted: no code path calls a
-// Business-Manager API, and it is Business-Verification-gated — requesting it
-// makes the OAuth dialog fail before verification is complete.
+// unset). Deliberately minimal so an app admin/tester can grant them all in
+// Development mode without App Review / Business Verification:
+//   - business_management omitted — no Business-Manager API call is made and it
+//     is verification-gated (a common cause of the generic OAuth error).
+//   - pages_read_user_content omitted — the Page `feed` webhook already carries
+//     comment text via pages_read_engagement + pages_manage_metadata.
+// If IG comment text ever arrives redacted, add pages_read_user_content back.
 export const REQUIRED_SCOPES = [
   "pages_show_list",
   "pages_read_engagement",
-  "pages_read_user_content",
   "pages_manage_metadata",
   "pages_manage_engagement",
   "instagram_basic",
