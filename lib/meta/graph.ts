@@ -117,6 +117,10 @@ export async function graphFetch<T = Record<string, unknown>>(
 // OAuth
 // ---------------------------------------------------------------------------
 
+// Permissions for the classic Facebook Login flow (used when META_CONFIG_ID is
+// unset). business_management is intentionally omitted: no code path calls a
+// Business-Manager API, and it is Business-Verification-gated — requesting it
+// makes the OAuth dialog fail before verification is complete.
 export const REQUIRED_SCOPES = [
   "pages_show_list",
   "pages_read_engagement",
@@ -125,7 +129,6 @@ export const REQUIRED_SCOPES = [
   "pages_manage_engagement",
   "instagram_basic",
   "instagram_manage_comments",
-  "business_management",
 ] as const;
 
 export function oauthDialogUrl(redirectUri: string, state: string): string {
