@@ -7,6 +7,7 @@ import { decryptToken } from "@/lib/crypto";
 import { subscribePageApp, unsubscribePageApp } from "@/lib/meta/graph";
 import { syncWorkspaceSheet } from "@/lib/sheets/sync";
 import { parseSheetId } from "@/lib/utils";
+import { recordAudit } from "@/lib/audit";
 import { log } from "@/lib/log";
 
 /**
@@ -37,6 +38,15 @@ async function requireMemberWorkspace(workspaceId: string) {
   return workspace;
 }
 
+/** Current authenticated user id (for audit attribution), or null. */
+async function actorId(): Promise<string | null> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user?.id ?? null;
+}
+
 /** Connect selected staged pages: subscribe webhooks + enable automation. */
 export async function connectPages(formData: FormData) {
   const pageIds = formData.getAll("pageIds").map(String);
@@ -63,6 +73,12 @@ export async function connectPages(formData: FormData) {
           ig_enabled: Boolean(full.ig_account_id),
         })
         .eq("id", page.id);
+      await recordAudit({
+        workspaceId: page.workspace_id,
+        actorUserId: await actorId(),
+        action: "page.connect",
+        target: full.page_id,
+      });
     } catch (err) {
       log.error("subscribe failed", {
         pageId: full.page_id,
@@ -85,6 +101,13 @@ export async function togglePage(
     .from("connected_pages")
     .update({ [field]: value })
     .eq("id", page.id);
+  await recordAudit({
+    workspaceId: page.workspace_id,
+    actorUserId: await actorId(),
+    action: "page.toggle",
+    target: page.page_id,
+    metadata: { field, value },
+  });
   revalidatePath("/dashboard");
 }
 
@@ -116,6 +139,13 @@ export async function disconnectPage(formData: FormData) {
     .update({ fb_enabled: false, ig_enabled: false, webhook_subscribed: false })
     .eq("id", page.id);
 
+  await recordAudit({
+    workspaceId: page.workspace_id,
+    actorUserId: await actorId(),
+    action: "page.disconnect",
+    target: page.page_id,
+  });
+
   revalidatePath("/dashboard");
 }
 
@@ -144,6 +174,13 @@ export async function updateSettings(formData: FormData) {
     .update({ settings: next })
     .eq("id", workspace.id);
 
+  await recordAudit({
+    workspaceId: workspace.id,
+    actorUserId: await actorId(),
+    action: "settings.update",
+    metadata: next,
+  });
+
   revalidatePath("/dashboard/settings");
   revalidatePath("/dashboard");
 }
@@ -164,6 +201,13 @@ export async function setSheetId(formData: FormData) {
 
   // First sync immediately (force → ignores hash)
   await syncWorkspaceSheet(workspace.id, { force: true });
+
+  await recordAudit({
+    workspaceId: workspace.id,
+    actorUserId: await actorId(),
+    action: "sheet.set",
+    target: sheetId,
+  });
 
   revalidatePath("/dashboard/templates");
   revalidatePath("/dashboard/settings");

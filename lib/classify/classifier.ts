@@ -14,6 +14,10 @@ export interface Classification {
   commenterName: string | null;
   city: string | null;
   isSpam: boolean;
+  /** Model id used, surfaced so callers can record ai_logs. */
+  model: string;
+  /** Token usage for this call, surfaced so callers can record ai_logs. */
+  usage: { inputTokens: number; outputTokens: number };
 }
 
 export interface ClassifierContext {
@@ -76,7 +80,13 @@ Classification rules:
     model: MODEL,
     max_tokens: 512,
     temperature: 0,
-    system,
+    // The system block is static per workspace, so cache it (tools render
+    // before system, so this breakpoint caches tools + system together).
+    // Haiku's minimum cacheable prefix is 4096 tokens; below that it silently
+    // won't cache, which is harmless.
+    system: [
+      { type: "text", text: system, cache_control: { type: "ephemeral" } },
+    ],
     messages: [
       {
         role: "user",
@@ -134,5 +144,13 @@ Classification rules:
     commenterName: input.commenter_name,
     city: input.city,
     isSpam: input.is_spam,
+    model: MODEL,
+    usage: {
+      inputTokens:
+        res.usage.input_tokens +
+        (res.usage.cache_creation_input_tokens ?? 0) +
+        (res.usage.cache_read_input_tokens ?? 0),
+      outputTokens: res.usage.output_tokens,
+    },
   };
 }

@@ -28,7 +28,32 @@ export function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const rawBody = await request.text();
 
-  if (!verifySignature(rawBody, request.headers.get("x-hub-signature-256"))) {
+  const signatureValid = verifySignature(
+    rawBody,
+    request.headers.get("x-hub-signature-256"),
+  );
+
+  const admin = createAdminClient();
+
+  // Raw-delivery ledger: record every verified delivery, including ones that
+  // map to no processable comment (edits, deletes, unknown pages). Best-effort.
+  const recordDelivery = (body: WebhookBody | null, commentCount: number) =>
+    admin
+      .from("webhook_events")
+      .insert({
+        object: body?.object ?? null,
+        signature_valid: signatureValid,
+        entry_count: body?.entry?.length ?? 0,
+        comment_count: commentCount,
+        processed: commentCount > 0,
+        raw: body,
+      })
+      .then(({ error }) => {
+        if (error) log.warn("webhook_events insert failed", { err: error.message });
+      });
+
+  if (!signatureValid) {
+    void recordDelivery(null, 0);
     return new NextResponse("Invalid signature", { status: 403 });
   }
 
@@ -36,13 +61,13 @@ export async function POST(request: NextRequest) {
   try {
     body = JSON.parse(rawBody);
   } catch {
+    void recordDelivery(null, 0);
     return new NextResponse("Bad JSON", { status: 400 });
   }
 
   const comments = parseWebhook(body);
+  void recordDelivery(body, comments.length);
   if (comments.length === 0) return NextResponse.json({ ok: true });
-
-  const admin = createAdminClient();
 
   // Resolve which accounts we manage (FB page ids + IG account ids)
   const fbIds = [

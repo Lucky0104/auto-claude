@@ -33,6 +33,16 @@ export async function POST(request: NextRequest) {
     .select("id")
     .eq("fb_user_id", fbUserId);
 
+  // Collect this user's page ids so we can anonymize commenter PII on them.
+  const connectionIds = (connections ?? []).map((c) => c.id);
+  const { data: pages } = connectionIds.length
+    ? await admin
+        .from("connected_pages")
+        .select("page_id")
+        .in("connection_id", connectionIds)
+    : { data: [] as { page_id: string }[] };
+  const pageIds = (pages ?? []).map((p) => p.page_id);
+
   for (const conn of connections ?? []) {
     await admin
       .from("connected_pages")
@@ -50,10 +60,26 @@ export async function POST(request: NextRequest) {
     .update({ user_token_enc: null, status: "revoked" })
     .eq("fb_user_id", fbUserId);
 
+  // GDPR posture: strip commenter-identifying content from stored events on
+  // this user's pages (the deletion request covers data we hold about them).
+  if (pageIds.length > 0) {
+    await admin
+      .from("comment_events")
+      .update({ commenter_name: null, message: null, raw: null })
+      .in("page_id", pageIds);
+  }
+
+  // Persist the code so the status URL can actually verify the request.
+  await admin.from("data_deletion_requests").insert({
+    confirmation_code: confirmationCode,
+    fb_user_id: fbUserId,
+    pages_affected: pageIds.length,
+  });
+
   log.info("data deletion processed", { fbUserId, confirmationCode });
 
   return NextResponse.json({
-    url: `${appUrl()}/privacy#data-deletion`,
+    url: `${appUrl()}/api/meta/data-deletion/status?code=${confirmationCode}`,
     confirmation_code: confirmationCode,
   });
 }

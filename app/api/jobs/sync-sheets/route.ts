@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { after } from "next/server";
+import pLimit from "p-limit";
 import { isAuthorizedJob } from "@/lib/jobs/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncWorkspaceSheet } from "@/lib/sheets/sync";
@@ -24,15 +25,20 @@ export async function POST(request: NextRequest) {
         .not("sheet_id", "is", null)
         .or(`sheet_synced_at.is.null,sheet_synced_at.lt.${cutoff}`);
 
-      for (const ws of workspaces ?? []) {
-        const result = await syncWorkspaceSheet(ws.id);
-        if (result.status === "error") {
-          log.warn("scheduled sheet sync failed", {
-            workspaceId: ws.id,
-            err: result.error,
-          });
-        }
-      }
+      const limit = pLimit(5);
+      await Promise.all(
+        (workspaces ?? []).map((ws) =>
+          limit(async () => {
+            const result = await syncWorkspaceSheet(ws.id);
+            if (result.status === "error") {
+              log.warn("scheduled sheet sync failed", {
+                workspaceId: ws.id,
+                err: result.error,
+              });
+            }
+          }),
+        ),
+      );
     } catch (err) {
       log.error("sync-sheets crashed", {
         err: err instanceof Error ? err.message : String(err),

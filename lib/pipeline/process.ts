@@ -124,6 +124,7 @@ async function processOne(event: CommentEvent): Promise<Outcome> {
   const languages = [...new Set(templates.map((t) => t.language_key))];
 
   let classification;
+  const classifyStart = Date.now();
   try {
     classification = await classifyComment(event.message ?? "", {
       queryTypes: [...typeMap.entries()].map(([key, label]) => ({
@@ -150,6 +151,21 @@ async function processOne(event: CommentEvent): Promise<Outcome> {
     extracted_name: classification.commenterName,
     extracted_city: classification.city,
   });
+
+  // Record AI token usage (best-effort; never blocks the reply path).
+  admin
+    .from("ai_logs")
+    .insert({
+      workspace_id: event.workspace_id,
+      comment_event_id: event.id,
+      model: classification.model,
+      input_tokens: classification.usage.inputTokens,
+      output_tokens: classification.usage.outputTokens,
+      latency_ms: Date.now() - classifyStart,
+    })
+    .then(({ error }) => {
+      if (error) log.warn("ai_logs insert failed", { err: error.message });
+    });
 
   // -- gates ----------------------------------------------------------------
   if (classification.isSpam) return skip("spam");
@@ -223,6 +239,17 @@ async function processOne(event: CommentEvent): Promise<Outcome> {
         await update({
           status: "failed",
           error: `token_invalid: ${err.message}`,
+        });
+        return "failed";
+      }
+      // Pure rate limiting: Meta rejected the request before executing it, so
+      // no reply landed and it is safe to requeue. Respect the attempts cap
+      // (incremented at claim time) — the sweeper fails it past 3 tries.
+      if (err.isRateLimited && event.attempts < 3) {
+        await update({
+          status: "received",
+          claimed_at: null,
+          error: `rate_limited (code ${err.code}): ${err.message}`,
         });
         return "failed";
       }

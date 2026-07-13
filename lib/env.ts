@@ -1,6 +1,19 @@
 import { z } from "zod";
 
 /**
+ * Length in bytes of a base64-decoded string. Used to validate that
+ * TOKEN_ENCRYPTION_KEY is a real 32-byte AES-256 key — `z.string().min(32)`
+ * only counts characters, and a 32-char base64 string decodes to 24 bytes.
+ */
+function decodedByteLength(b64: string): number {
+  try {
+    return Buffer.from(b64, "base64").length;
+  } catch {
+    return -1;
+  }
+}
+
+/**
  * Server-side environment access, validated lazily so that `next build`
  * succeeds without secrets present. Call sites always go through `env()`.
  */
@@ -18,7 +31,12 @@ const schema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
 
   /** 32 bytes, base64 — AES-256-GCM key for tokens at rest. */
-  TOKEN_ENCRYPTION_KEY: z.string().min(32),
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => decodedByteLength(v) === 32, {
+      message:
+        "TOKEN_ENCRYPTION_KEY must be exactly 32 bytes, base64-encoded (e.g. `openssl rand -base64 32`)",
+    }),
   /** Shared secret for pg_cron/pg_net → /api/jobs/* calls. */
   JOBS_SECRET: z.string().min(16),
 

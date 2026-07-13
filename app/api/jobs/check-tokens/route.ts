@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { after } from "next/server";
+import pLimit from "p-limit";
 import { isAuthorizedJob } from "@/lib/jobs/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decryptToken } from "@/lib/crypto";
@@ -30,40 +31,45 @@ export async function POST(request: NextRequest) {
         .neq("status", "revoked")
         .not("user_token_enc", "is", null);
 
-      for (const conn of connections ?? []) {
-        try {
-          const token = decryptToken(conn.user_token_enc!);
-          const info = await debugToken(token);
+      const limit = pLimit(5);
+      await Promise.all(
+        (connections ?? []).map((conn) =>
+          limit(async () => {
+            try {
+              const token = decryptToken(conn.user_token_enc!);
+              const info = await debugToken(token);
 
-          let status = "active";
-          let expiresAt: string | null = null;
-          if (!info.is_valid) {
-            status = "invalid";
-          } else if (info.expires_at) {
-            expiresAt = new Date(info.expires_at * 1000).toISOString();
-            const daysLeft =
-              (info.expires_at * 1000 - Date.now()) / 86_400_000;
-            if (daysLeft < EXPIRING_WINDOW_DAYS) status = "expiring";
-          }
+              let status = "active";
+              let expiresAt: string | null = null;
+              if (!info.is_valid) {
+                status = "invalid";
+              } else if (info.expires_at) {
+                expiresAt = new Date(info.expires_at * 1000).toISOString();
+                const daysLeft =
+                  (info.expires_at * 1000 - Date.now()) / 86_400_000;
+                if (daysLeft < EXPIRING_WINDOW_DAYS) status = "expiring";
+              }
 
-          await admin
-            .from("meta_connections")
-            .update({
-              status,
-              ...(expiresAt ? { token_expires_at: expiresAt } : {}),
-            })
-            .eq("id", conn.id);
-        } catch (err) {
-          log.warn("token check failed", {
-            connectionId: conn.id,
-            err: err instanceof Error ? err.message : String(err),
-          });
-          await admin
-            .from("meta_connections")
-            .update({ status: "invalid" })
-            .eq("id", conn.id);
-        }
-      }
+              await admin
+                .from("meta_connections")
+                .update({
+                  status,
+                  ...(expiresAt ? { token_expires_at: expiresAt } : {}),
+                })
+                .eq("id", conn.id);
+            } catch (err) {
+              log.warn("token check failed", {
+                connectionId: conn.id,
+                err: err instanceof Error ? err.message : String(err),
+              });
+              await admin
+                .from("meta_connections")
+                .update({ status: "invalid" })
+                .eq("id", conn.id);
+            }
+          }),
+        ),
+      );
     } catch (err) {
       log.error("check-tokens crashed", {
         err: err instanceof Error ? err.message : String(err),

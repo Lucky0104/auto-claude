@@ -107,6 +107,50 @@ export interface CommentEvent {
   replied_at: string | null;
 }
 
+// --- Observability tables (migration 0004) --------------------------------
+
+export interface AiLog {
+  id: number;
+  workspace_id: string;
+  comment_event_id: number | null;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number | null;
+  created_at: string;
+}
+
+export interface WebhookEvent {
+  id: number;
+  object: string | null;
+  signature_valid: boolean;
+  entry_count: number;
+  comment_count: number;
+  processed: boolean;
+  received_at: string;
+  raw: unknown;
+}
+
+export interface AuditLog {
+  id: number;
+  workspace_id: string;
+  actor_user_id: string | null;
+  action: string;
+  target: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface WorkspaceUsageDaily {
+  workspace_id: string;
+  day: string;
+  comments_received: number;
+  replies_sent: number;
+  ai_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
 export function settingsOf(w: Pick<Workspace, "settings">): WorkspaceSettings {
   return { ...DEFAULT_SETTINGS, ...(w.settings ?? {}) };
 }

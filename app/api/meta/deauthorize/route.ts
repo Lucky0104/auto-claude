@@ -25,16 +25,23 @@ export async function POST(request: NextRequest) {
 
   const admin = createAdminClient();
 
+  // The user removed the app: the token is already invalid, so null the
+  // ciphertext (hygiene) alongside marking the connection revoked.
   const { data: connections } = await admin
     .from("meta_connections")
-    .update({ status: "revoked" })
+    .update({ status: "revoked", user_token_enc: null })
     .eq("fb_user_id", fbUserId)
     .select("id");
 
   for (const conn of connections ?? []) {
     await admin
       .from("connected_pages")
-      .update({ fb_enabled: false, ig_enabled: false })
+      .update({
+        fb_enabled: false,
+        ig_enabled: false,
+        webhook_subscribed: false,
+        page_token_enc: null,
+      })
       .eq("connection_id", conn.id);
   }
 

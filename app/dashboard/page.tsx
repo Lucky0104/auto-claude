@@ -25,23 +25,43 @@ export default async function DashboardPage() {
   const supabase = await createClient();
 
   const weekAgo = weekAgoIso();
-  const [{ data: pages }, { data: connections }, { data: recentEvents }] =
-    await Promise.all([
-      supabase
-        .from("connected_pages")
-        .select("*")
-        .eq("workspace_id", workspace.id)
-        .order("page_name"),
-      supabase
-        .from("meta_connections")
-        .select("status, fb_user_name, token_expires_at")
-        .eq("workspace_id", workspace.id),
-      supabase
-        .from("comment_events")
-        .select("status")
-        .eq("workspace_id", workspace.id)
-        .gte("created_at", weekAgo),
-    ]);
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+
+  const [
+    { data: pages },
+    { data: connections },
+    { data: recentEvents },
+    { data: usageRows },
+  ] = await Promise.all([
+    supabase
+      .from("connected_pages")
+      .select("*")
+      .eq("workspace_id", workspace.id)
+      .order("page_name"),
+    supabase
+      .from("meta_connections")
+      .select("status, fb_user_name, token_expires_at")
+      .eq("workspace_id", workspace.id),
+    supabase
+      .from("comment_events")
+      .select("status")
+      .eq("workspace_id", workspace.id)
+      .gte("created_at", weekAgo),
+    supabase
+      .from("workspace_usage_daily")
+      .select("ai_calls, input_tokens, output_tokens")
+      .eq("workspace_id", workspace.id)
+      .gte("day", monthStart.toISOString().slice(0, 10)),
+  ]);
+
+  const usage = { aiCalls: 0, inputTokens: 0, outputTokens: 0 };
+  for (const row of usageRows ?? []) {
+    usage.aiCalls += Number(row.ai_calls ?? 0);
+    usage.inputTokens += Number(row.input_tokens ?? 0);
+    usage.outputTokens += Number(row.output_tokens ?? 0);
+  }
 
   const needsReconnect = (connections ?? []).some(
     (c) => c.status !== "active",
@@ -90,6 +110,26 @@ export default async function DashboardPage() {
             </CardHeader>
           </Card>
         ))}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold">AI usage · this month</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {(
+            [
+              ["Classifications", usage.aiCalls.toLocaleString()],
+              ["Input tokens", usage.inputTokens.toLocaleString()],
+              ["Output tokens", usage.outputTokens.toLocaleString()],
+            ] as const
+          ).map(([label, value]) => (
+            <Card key={label}>
+              <CardHeader className="pb-2">
+                <CardDescription>{label}</CardDescription>
+                <CardTitle className="text-2xl">{value}</CardTitle>
+              </CardHeader>
+            </Card>
+          ))}
+        </div>
       </section>
 
       <section className="space-y-4">

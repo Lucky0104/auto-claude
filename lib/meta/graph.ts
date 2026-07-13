@@ -39,6 +39,21 @@ export class GraphError extends Error {
       this.status >= 500
     );
   }
+
+  /**
+   * Pure throttling: Meta rejected the request *before* executing it (app,
+   * user, page, or custom rate limit). Unlike a 5xx — where the reply may
+   * have landed — these are provably a no-op, so the event can be safely
+   * requeued and retried rather than parked for manual review.
+   */
+  get isRateLimited(): boolean {
+    return (
+      this.code === 4 ||
+      this.code === 17 ||
+      this.code === 32 ||
+      this.code === 613
+    );
+  }
 }
 
 function base(): string {
