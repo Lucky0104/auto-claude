@@ -12,6 +12,9 @@ in the commenter's language.
 - **Never replies twice**: DB-level dedupe + an at-most-once state machine
 - Stack: **Next.js on Vercel + Supabase (Postgres/Auth/RLS/pg_cron)** — no other infra
 
+📖 **Full documentation** — architecture, DB schema, sequence diagrams, API,
+security, deployment, and roadmap — lives in [`docs/`](docs/README.md).
+
 ## How it works
 
 ```
